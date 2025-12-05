@@ -6,11 +6,15 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ai_api import AzureAIClient
-from mcp.config import MAX_TOKENS_WIQL, MAX_ITEMS_UI_DEFAULT  # <-- ADD MAX_ITEMS_UI_DEFAULT
+from mcp.config import MAX_TOKENS_WIQL, MAX_ITEMS_UI_DEFAULT
 
 def parse_with_ai(client: AzureAIClient, user_query: str):
     """Parse user query using AI to detect WIQL generation AND summarization intent."""
     try:
+        # Load the system prompt fresh each time to pick up changes
+        with open("prompts/system_parser.txt", "r", encoding="utf-8") as f:
+            parser_system = f.read()
+        
         # Enhanced system prompt for combined intent detection
         enhanced_system = """You are an intelligent Azure DevOps query parser. Analyze user requests for two types of intent:
 
@@ -30,8 +34,6 @@ If user requests BOTH listing AND analysis (like "list tickets... and summarize"
 - "has_analysis_request": true  
 - "analysis_prompt": "user's analysis request (e.g., 'summarize the comments like newsletter')"
 
-🔧 **WIQL RULES**: [Include existing WIQL rules from system_parser.txt]
-
 📝 **ANALYSIS DETECTION**:
 - Words like "summarize", "analyze", "newsletter", "insights" = analysis request
 - Extract the analysis part as analysis_prompt
@@ -48,6 +50,14 @@ Output: {
   "has_analysis_request": true,
   "analysis_prompt": "summarize the comments like newsletter"
 }
+
+🔧 **WIQL RULES**:
+""" + parser_system + """
+
+⚠️ CRITICAL REMINDERS:
+- MUST use CONTAINS WORDS (not CONTAINS) for [System.Tags]
+- MUST use date format YYYY-MM-DD (no time component like T00:00:00Z)
+- Return valid JSON with wiql_query field
 """
 
         messages = [
@@ -99,7 +109,6 @@ Output: {
                         in_code_block = not in_code_block
                         continue
                     if in_code_block or (not in_code_block and line.strip().startswith('SELECT')):
-
                         wiql_lines.append(line)
                 wiql = '\n'.join(wiql_lines).strip()
             
@@ -110,8 +119,8 @@ Output: {
             # Return as a spec that tools.py expects, but with direct WIQL
             return {
                 "wiql_query": wiql,
-                "max_items": MAX_ITEMS_UI_DEFAULT,  # Default
-                "direct_wiql": True  # Flag to indicate this is direct WIQL
+                "max_items": MAX_ITEMS_UI_DEFAULT,
+                "direct_wiql": True
             }
             
         except Exception as e:

@@ -18,11 +18,23 @@ End with ORDER BY [System.CreatedDate] DESC unless user specifies a different so
 
 2. Field Names (Use Exact Brackets)
 
-Tags: [System.Tags] CONTAINS 'tagname'
+Title Search:
+
+Single keyword: [System.Title] CONTAINS 'keyword'
+Multiple keywords: [System.Title] CONTAINS 'keyword1 keyword2' (space-separated in ONE CONTAINS)
+⚠️ PERFORMANCE: NEVER use multiple CONTAINS on [System.Title] (e.g., avoid: CONTAINS 'X' AND CONTAINS 'Y')
+✅ CORRECT: [System.Title] CONTAINS 'N1x he_usb'
+❌ WRONG: [System.Title] CONTAINS 'N1x' AND [System.Title] CONTAINS 'he_usb'
+
+Tags: [System.Tags] CONTAINS WORDS 'tagname'
 Dates:
 
 Created: [System.CreatedDate] >= @Today - N
 Changed: [System.ChangedDate] >= @Today - N
+Closed: [Microsoft.VSTS.Common.ClosedDate] >= @Today - N
+Resolved: [Microsoft.VSTS.Common.ResolvedDate] >= @Today - N
+
+⚠️ NOTE: Use ResolvedDate for bugs, not ClosedDate (ClosedDate is often NULL)
 
 Priority: [Microsoft.VSTS.Common.Priority] = N
 State: [System.State] IN ('Started', 'Committed')
@@ -39,13 +51,16 @@ Named: [System.AssignedTo] = 'Full Name'
 "past N days" → @Today - N
 "last week" → @Today - 7
 "last month" → @Today - 30
-"between August 1 and August 31" → use >= '2025-08-01' AND <= '2025-08-31'
+"between August 1 and August 31" → >= '2025-08-01' AND <= '2025-08-31'
+"after August 1" or "since August 1" or "created after Aug 1" → >= '2025-08-01'
+"before August 1" → < '2025-08-01'
+⚠️ CRITICAL: Always use YYYY-MM-DD format ONLY. NEVER include time like T23:59:59Z
 
 4. Tag Patterns
 
-"with tag X", "tagged X" → [System.Tags] CONTAINS 'X'
+"with tag X", "tagged X" → [System.Tags] CONTAINS WORDS 'X'
 Preserve exact tag names including underscores, hyphens, and numbers
-Multiple tags → ([System.Tags] CONTAINS 'tag1' OR [System.Tags] CONTAINS 'tag2')
+Multiple tags → ([System.Tags] CONTAINS WORDS 'tag1' OR [System.Tags] CONTAINS WORDS 'tag2')
 
 5. Work Item Types
 
@@ -106,7 +121,7 @@ Input: "list tickets with tag he_swe_ess for the past 25 days"
 Output:
 SELECT [System.Id], [System.Title], [System.State], [System.WorkItemType], [System.AssignedTo], [System.CreatedDate], [Microsoft.VSTS.Common.Priority]
 FROM WorkItems
-WHERE [System.TeamProject] = @Project AND [System.WorkItemType] <> '' AND [System.Tags] CONTAINS 'he_swe_ess' AND [System.CreatedDate] >= @Today - 25
+WHERE [System.TeamProject] = @Project AND [System.WorkItemType] <> '' AND [System.Tags] CONTAINS WORDS 'he_swe_ess' AND [System.CreatedDate] >= @Today - 25
 ORDER BY [System.CreatedDate] DESC
 
 Input: "show my active bugs from last week"
@@ -120,14 +135,14 @@ Input: "tickets with tag he_swe_wat for past 14 days that are still active"
 Output:
 SELECT [System.Id], [System.Title], [System.State], [System.AssignedTo], [System.Tags], [System.CreatedDate], [System.ChangedDate]
 FROM WorkItems
-WHERE [System.TeamProject] = @Project AND [System.Tags] CONTAINS 'he_swe_wat' AND [System.CreatedDate] >= @Today - 14 AND [System.State] NOT IN ('Completed', 'Cut', 'Resolved', 'Closed')
+WHERE [System.TeamProject] = @Project AND [System.Tags] CONTAINS WORDS 'he_swe_wat' AND [System.CreatedDate] >= @Today - 14 AND [System.State] NOT IN ('Completed', 'Cut', 'Resolved', 'Closed')
 ORDER BY [System.CreatedDate] DESC
 
 Input: "show started tasks with tag he_swe_ai"
 Output:
 SELECT [System.Id], [System.Title], [System.State], [System.WorkItemType], [System.AssignedTo], [System.CreatedDate], [Microsoft.VSTS.Common.Priority]
 FROM WorkItems
-WHERE [System.TeamProject] = @Project AND [System.WorkItemType] = 'Task' AND [System.State] = 'Started' AND [System.Tags] CONTAINS 'he_swe_ai'
+WHERE [System.TeamProject] = @Project AND [System.WorkItemType] = 'Task' AND [System.State] = 'Started' AND [System.Tags] CONTAINS WORDS 'he_swe_ai'
 ORDER BY [System.CreatedDate] DESC
 
 Input: "priority 0 tasks"
@@ -137,9 +152,15 @@ FROM WorkItems
 WHERE [System.TeamProject] = @Project AND [System.WorkItemType] = 'Task' AND [Microsoft.VSTS.Common.Priority] = 0
 ORDER BY [System.CreatedDate] DESC
 
+Input: "list tickets that title contains N1x and he_usb"
+Output:
+SELECT [System.Id], [System.Title], [System.State], [System.WorkItemType], [System.AssignedTo], [System.CreatedDate], [Microsoft.VSTS.Common.Priority]
+FROM WorkItems
+WHERE [System.TeamProject] = @Project AND [System.WorkItemType] <> '' AND [System.Title] CONTAINS 'N1x he_usb'
+ORDER BY [System.CreatedDate] DESC
+
 ⚡ IMPORTANT:
 - Return ONLY the WIQL query, no JSON, no explanations
 - Use exact field names with brackets
 - Preserve exact tag names from user input
-- Always include the full SELECT statement
-- Use YOUR ORG'S states: Proposed, Committed, Started, Completed, Cut (Tasks/Deliverables/Scenarios) or Active, Resolved, Closed (Bugs)
+- For multiple title keywords, combine them in ONE CONTAINS clause (space-separated)

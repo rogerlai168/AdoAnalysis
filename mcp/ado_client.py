@@ -1,4 +1,6 @@
-import time, requests
+import time
+import requests
+from requests.adapters import HTTPAdapter  # ADD THIS IMPORT
 import concurrent.futures
 from typing import List, Dict, Any, Optional
 from AzureAPI import get_az_access_token, API_VERSION, DEFAULT_ORGANIZATION, DEFAULT_PROJECT
@@ -8,12 +10,25 @@ class AdoClient:
     def __init__(self, organization=DEFAULT_ORGANIZATION, project=DEFAULT_PROJECT):
         self.org=organization; self.project=project
         self._token=None; self._acquired=0; self._ttl=55*60
+        
+        # FIX: Add HTTP connection pooling session
+        self._session = requests.Session()
+        adapter = HTTPAdapter(  # Use imported HTTPAdapter
+            pool_connections=50,  # Number of connection pools
+            pool_maxsize=50,      # Max connections in each pool
+            max_retries=0         # We handle retries ourselves
+        )
+        self._session.mount('https://', adapter)
+        self._session.mount('http://', adapter)
+        
     def _ensure(self):
         if (not self._token) or (time.time()-self._acquired>self._ttl):
             self._token=get_az_access_token(); self._acquired=time.time()
+            
     def _headers(self):
         self._ensure()
         return {"Authorization":f"Bearer {self._token}","Accept":"application/json","Content-Type":"application/json"}
+        
     def wiql_ids(self, where: str, top: int = WIQL_DEFAULT_TOP, max_retries: int = WIQL_MAX_RETRIES) -> List[int]:
         """Execute WIQL query and return work item IDs with retry logic."""
         import time
@@ -34,33 +49,54 @@ ORDER BY [System.ChangedDate] DESC"""
         
         body = {"query": query}
         
+        # Debug: Print the WIQL query being sent
+        print(f"\n📋 WIQL Query:\n{query}\n")
+        
         for attempt in range(max_retries + 1):
             try:
-                r = requests.post(url, headers=self._headers(), json=body, timeout=30)
+                # FIX: Use session + reduced timeout
+                r = self._session.post(url, headers=self._headers(), json=body, timeout=30)
                 r.raise_for_status()
                 return [e["id"] for e in r.json().get("workItems", [])][:top]
                 
             except (requests.Timeout, requests.ConnectionError, requests.HTTPError) as e:
                 if attempt == max_retries:
                     # Final attempt failed
+                    if isinstance(e, requests.HTTPError):
+                        try:
+                            error_detail = e.response.json()
+                            raise RuntimeError(f"WIQL query failed after {max_retries + 1} attempts: {e.response.status_code} {e.response.reason}\nDetails: {error_detail}\nQuery: {query}")
+                        except:
+                            raise RuntimeError(f"WIQL query failed after {max_retries + 1} attempts: {e.response.status_code} {e.response.reason}\nQuery: {query}")
                     raise RuntimeError(f"WIQL query failed after {max_retries + 1} attempts: {e}")
                 
                 # Check if this is a retryable error
                 if isinstance(e, requests.HTTPError):
                     status_code = e.response.status_code
                     if status_code < 500 and status_code != 429:  # Don't retry 4xx errors except rate limiting
-                        raise RuntimeError(f"WIQL query failed: {status_code} {e.response.reason}")
+                        try:
+                            error_detail = e.response.json()
+                            raise RuntimeError(f"WIQL query failed: {status_code} {e.response.reason}\nDetails: {error_detail}\nQuery: {query}")
+                        except:
+                            raise RuntimeError(f"WIQL query failed: {status_code} {e.response.reason}\nQuery: {query}")
                 
                 # Exponential backoff with jitter
                 wait_time = (2 ** attempt) + random.uniform(0, 1)
                 print(f"⚠️ WIQL query attempt {attempt + 1} failed, retrying in {wait_time:.1f}s...")
                 time.sleep(wait_time)
+        
+        # If we somehow exit the loop without returning or raising, return empty list
+        return []
+        
     def batch(self, ids:List[int], expand="All"):
         if not ids: return []
         url=f"https://dev.azure.com/{self.org}/_apis/wit/workitemsbatch?api-version={API_VERSION}"
-        r=requests.post(url,headers=self._headers(),json={"ids":ids,"$expand":expand},timeout=30); r.raise_for_status()
+        # FIX: Use session + reduced timeout
+        r=self._session.post(url,headers=self._headers(),json={"ids":ids,"$expand":expand},timeout=30)
+        r.raise_for_status()
         return r.json().get("value", [])
-    def comments(self,wid:int, top: int = None, verbose: bool = True):
+        
+    def comments(self,wid:int, top: Optional[int] = None, verbose: bool = True):
         """Load comments for a single work item with optional limit."""
         url=f"https://dev.azure.com/{self.org}/{self.project}/_apis/wit/workItems/{wid}/comments?api-version=7.1-preview.4"
         
@@ -71,7 +107,8 @@ ORDER BY [System.ChangedDate] DESC"""
         if verbose:
             print(f"🔍 Comments API URL: {url}")
         
-        r=requests.get(url,headers=self._headers(),timeout=30)
+        # FIX: Use session + reduced timeout
+        r=self._session.get(url,headers=self._headers(),timeout=30)
         
         if r.status_code==404: 
             if verbose:
@@ -102,7 +139,7 @@ ORDER BY [System.ChangedDate] DESC"""
             
         return comments
     
-    def comments_parallel(self, work_item_ids: List[int], max_workers: int = 5, verbose: bool = False, top: int = None) -> Dict[int, List]:
+    def comments_parallel(self, work_item_ids: List[int], max_workers: int = 5, verbose: bool = False, top: Optional[int] = None) -> Dict[int, List]:
         """Load comments for multiple work items in parallel.
         
         Args:
@@ -153,7 +190,7 @@ ORDER BY [System.ChangedDate] DESC"""
             
         return comments_by_id
     
-    def comments_conditional(self, work_items: List[Dict], verbose: bool = False, top: int = None) -> Dict[int, List]:
+    def comments_conditional(self, work_items: List[Dict], verbose: bool = False, top: Optional[int] = None) -> Dict[int, List]:
         """Load comments only for work items that likely have comments.
         
         Args:
@@ -220,7 +257,7 @@ ORDER BY [System.ChangedDate] DESC"""
                 
             comments_loaded = self.comments_parallel(
                 items_with_comments, 
-                max_workers=20,  # INCREASE from 10 to 20
+                max_workers=40,  # OPTIMIZED: Increased from 20 to 40
                 verbose=verbose,
                 top=top
             )
@@ -235,12 +272,12 @@ ORDER BY [System.ChangedDate] DESC"""
             
         return comments_by_id
     
-    def updates_parallel(self, work_item_ids: List[int], max_workers: int = 10) -> Dict[int, List]:
+    def updates_parallel(self, work_item_ids: List[int], max_workers: int = 30) -> Dict[int, List]:
         """Load updates for multiple work items in parallel.
         
         Args:
             work_item_ids: List of work item IDs to load updates for
-            max_workers: Maximum number of parallel requests
+            max_workers: Maximum number of parallel requests (OPTIMIZED: increased from 10 to 30)
             
         Returns:
             Dictionary mapping work item ID to list of updates
@@ -272,5 +309,7 @@ ORDER BY [System.ChangedDate] DESC"""
     
     def updates(self,wid:int):
         url=f"https://dev.azure.com/{self.org}/_apis/wit/workItems/{wid}/updates?api-version={API_VERSION}"
-        r=requests.get(url,headers=self._headers(),timeout=30); r.raise_for_status()
+        # FIX: Use session + reduced timeout
+        r=self._session.get(url,headers=self._headers(),timeout=10)
+        r.raise_for_status()
         return r.json().get("value", [])

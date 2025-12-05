@@ -63,10 +63,17 @@ def _compact_items(items: List[Dict], max_items: int = MAX_ITEMS_DEFAULT):
             elif not isinstance(tags, list):
                 tags = []
             
+            # Get description and truncate if too long (to save tokens)
+            # Updated to 5000 characters to capture full detail
+            description = it.get("description", "")
+            if description and len(description) > 5000:
+                description = description[:5000] + "... [truncated]"
+            
             compact.append({
                 "id": it.get("id"),
                 "shape": "normalized",
                 "title": (it.get("title") or "")[:MAX_TITLE_LEN],
+                "description": description,
                 "type": it.get("type"),
                 "state": it.get("state"),
                 "assigned": it.get("assigned_to"),
@@ -74,7 +81,7 @@ def _compact_items(items: List[Dict], max_items: int = MAX_ITEMS_DEFAULT):
                 "tags": tags[:3],  # Limit to first 3 tags
                 "comment_count": it.get("comment_count"),
                 "partner_comment_count": it.get("partner_comment_count"),
-                "recent_comments": comment_summary,  # Raw comments - AI will clean
+                "recent_comments": comment_summary,
                 "created_date": it.get("created_date"),
                 "changed_date": it.get("changed_date"),
             })
@@ -83,10 +90,18 @@ def _compact_items(items: List[Dict], max_items: int = MAX_ITEMS_DEFAULT):
             assigned = raw_fields.get("System.AssignedTo")
             if isinstance(assigned, dict):
                 assigned = assigned.get("displayName")
+            
+            # Get description and truncate if too long (to save tokens)
+            # Updated to 5000 characters to capture full detail
+            description = raw_fields.get("System.Description", "")
+            if description and len(description) > 5000:
+                description = description[:5000] + "... [truncated]"
+            
             compact.append({
                 "id": it.get("id"),
                 "shape": "raw",
                 "title": (raw_fields.get("System.Title") or "")[:MAX_TITLE_LEN],
+                "description": description,
                 "type": raw_fields.get("System.WorkItemType"),
                 "state": raw_fields.get("System.State"),
                 "assigned": assigned,
@@ -94,7 +109,7 @@ def _compact_items(items: List[Dict], max_items: int = MAX_ITEMS_DEFAULT):
                 "tags": raw_fields.get("System.Tags"),
                 "comment_count": len(it.get("comments", [])),
                 "partner_comment_count": len(it.get("partner_comments", [])),
-                "recent_comments": comment_summary,  # Raw comments - AI will clean
+                "recent_comments": comment_summary,
                 "created_date": raw_fields.get("System.CreatedDate"),
                 "changed_date": raw_fields.get("System.ChangedDate"),
             })

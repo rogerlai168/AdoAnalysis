@@ -89,7 +89,7 @@ def build_wiql_query(spec: Dict[str, Any]) -> str:
     # Handle direct ID queries
     if spec.get("ids"):
         ids_str = ",".join(str(i) for i in spec["ids"])
-        return f"""SELECT [System.Id], [System.Title], [System.State], [System.WorkItemType], [System.AssignedTo], [System.ChangedDate]
+        return f"""SELECT [System.Id], [System.Title], [System.Description], [System.State], [System.WorkItemType], [System.AssignedTo], [System.ChangedDate]
 FROM WorkItems 
 WHERE [System.TeamProject] = @Project AND [System.Id] IN ({ids_str})
 ORDER BY [System.ChangedDate] DESC"""
@@ -211,7 +211,7 @@ ORDER BY [System.ChangedDate] DESC"""
         # Default sort (CreatedDate to match discovery orientation)
         order_by = "ORDER BY [System.CreatedDate] DESC"
     
-    query = f"""SELECT [System.Id], [System.Title], [System.State], [System.WorkItemType], [System.AssignedTo], [System.CreatedDate], [Microsoft.VSTS.Common.Priority]
+    query = f"""SELECT [System.Id], [System.Title], [System.Description], [System.State], [System.WorkItemType], [System.AssignedTo], [System.CreatedDate], [Microsoft.VSTS.Common.Priority]
 FROM WorkItems
 WHERE {where_clause}
 {order_by}"""

@@ -1,7 +1,7 @@
 import traceback
 import os
 import sys
-import time  # <-- ADD THIS IMPORT
+import time
 from typing import Any, Dict, Optional
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -33,7 +33,7 @@ _last_query_cache = {
     "timestamp": None
 }
 
-def tool_query_work_items(p: Dict[str, Any], cached_items: Optional[list] = None):  # <-- Change to Optional[list]
+def tool_query_work_items(p: Dict[str, Any], cached_items: Optional[list] = None):
     """
     Query work items from ADO or analyze cached items with AI.
     
@@ -48,7 +48,7 @@ def tool_query_work_items(p: Dict[str, Any], cached_items: Optional[list] = None
     print("=" * (len(q) + 20))
     
     # If cached items provided, use them for AI analysis
-    if cached_items is not None:  # Fix: Check for None explicitly
+    if cached_items is not None:
         items = cached_items
         wiql_query = f"-- cached items ({len(items)})"
         _last_query_cache["items"] = items
@@ -109,12 +109,17 @@ def tool_query_work_items(p: Dict[str, Any], cached_items: Optional[list] = None
         print(f"⚡ Skipping comment loading (disabled)")
         comments_by_id = {r["id"]: [] for r in raws}
     
-    # OPTIMIZATION: Parallel updates loading  
-    print(f"🚀 Loading updates for {len(raws)} work items in parallel...")
-    update_start = time.time()
-    work_item_ids = [r["id"] for r in raws]
-    updates_by_id = ctx.client.updates_parallel(work_item_ids, max_workers=15)
-    print(f"⏱️ Update loading took: {time.time() - update_start:.1f}s")
+    # OPTIMIZATION: Optional updates loading - DEFAULT FALSE (most queries don't need update history)
+    # Update history = full audit trail of every field change, usually not needed for AI analysis
+    if p.get("include_updates", False):  # Changed from True to False by default
+        print(f"🚀 Loading update history for {len(raws)} work items in parallel...")
+        update_start = time.time()
+        work_item_ids = [r["id"] for r in raws]
+        updates_by_id = ctx.client.updates_parallel(work_item_ids, max_workers=30)  # Increased from 15
+        print(f"⏱️ Update loading took: {time.time() - update_start:.1f}s")
+    else:
+        print(f"⚡ Skipping update history loading (disabled - use include_updates=True if needed)")
+        updates_by_id = {r["id"]: [] for r in raws}
     
     # Process work items with pre-loaded comments and updates
     items = []
@@ -148,7 +153,9 @@ def tool_query_work_items(p: Dict[str, Any], cached_items: Optional[list] = None
 def tool_get_work_item(p):
     wid = int(p["id"])
     include_comments = p.get("include_comments", True)
-    print(f"Getting work item {wid} with comments: {include_comments}")
+    include_updates = p.get("include_updates", False)  # Also default to False here
+    
+    print(f"Getting work item {wid} with comments: {include_comments}, updates: {include_updates}")
     raws = ctx.client.batch([wid])
     if not raws:
         return {"error": "Work item not found"}
@@ -156,11 +163,16 @@ def tool_get_work_item(p):
     
     # OPTIMIZATION: Use optimized comment loading
     if include_comments:
-        c = ctx.client.comments(wid, top=MAX_ITEMS_COMMENTS, verbose=True)  # Limit to 50 comments
+        c = ctx.client.comments(wid, top=MAX_ITEMS_COMMENTS, verbose=True)
     else:
         c = []
+    
+    # OPTIMIZATION: Optional updates loading
+    if include_updates:
+        u = ctx.client.updates(wid)
+    else:
+        u = []
         
-    u = ctx.client.updates(wid)
     item = normalize(r, c, u)
     
     return {"item": item}

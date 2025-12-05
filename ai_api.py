@@ -98,7 +98,7 @@ class AzureAIClient:
     def chat_completion(
         self, 
         messages: List[Dict[str, str]], 
-        max_tokens: int = None,
+        max_tokens: Optional[int] = None,
         auto_retry: bool = True
     ) -> str:
         """
@@ -323,7 +323,7 @@ def get_ai_client() -> AzureAIClient:
 
 def chat_with_ai(
     messages: List[Dict[str, str]], 
-    max_tokens: int = None,  # Remove hardcoded default
+    max_tokens: Optional[int] = None,  # Remove hardcoded default
     temperature: Optional[float] = None
 ) -> str:
     """

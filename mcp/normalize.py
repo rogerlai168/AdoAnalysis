@@ -1,6 +1,6 @@
 from typing import Dict, Any, List
 import re
-FIELD_MAP={"System.Id":"id","System.Title":"title","System.WorkItemType":"type","System.State":"state","System.AssignedTo":"assigned_to","System.AreaPath":"area_path","System.IterationPath":"iteration_path","System.Tags":"tags","Microsoft.VSTS.Common.Priority":"priority","Microsoft.VSTS.TCM.ReproSteps":"repro_steps","Microsoft.VSTS.Common.ResolvedDate":"resolved_date","Microsoft.VSTS.Common.ClosedDate":"closed_date","System.ChangedDate":"changed_date","System.CreatedDate":"created_date"}
+FIELD_MAP={"System.Id":"id","System.Title":"title","System.Description":"description","System.WorkItemType":"type","System.State":"state","System.AssignedTo":"assigned_to","System.AreaPath":"area_path","System.IterationPath":"iteration_path","System.Tags":"tags","Microsoft.VSTS.Common.Priority":"priority","Microsoft.VSTS.TCM.ReproSteps":"repro_steps","Microsoft.VSTS.Common.ResolvedDate":"resolved_date","Microsoft.VSTS.Common.ClosedDate":"closed_date","System.ChangedDate":"changed_date","System.CreatedDate":"created_date"}
 INTERNAL_DOMAINS={"microsoft.com","contoso.com"}
 TAG_SPLIT=re.compile(r"\s*;\s*"); HTML=re.compile(r"<[^>]+>")
 def strip_html(s): return HTML.sub("",s)
@@ -33,6 +33,7 @@ def normalize(raw,comments=None,updates=None):
     if isinstance(o.get("assigned_to"),dict): o["assigned_to"]=o["assigned_to"].get("displayName") or o["assigned_to"].get("uniqueName")
     if o.get("tags"): o["tags"]=[t for t in TAG_SPLIT.split(o["tags"]) if t]
     if o.get("repro_steps"): o["repro_steps"]=strip_html(o["repro_steps"])
+    if o.get("description"): o["description"]=strip_html(o["description"])
     allc=comments or []; pc=partner_comments(allc)
     o.update({"comments":allc,"partner_comments":pc,"comment_count":len(allc),"partner_comment_count":len(pc),"revision_count":len(updates) if updates else 0,"state_transitions":state_transitions(updates),"change_dates":change_dates(updates,o.get("created_date"),o.get("changed_date")),"last_update_author":(updates[-1].get("revisedBy",{}) if updates else {}).get("displayName"),"url":raw.get("url")})
     return o
