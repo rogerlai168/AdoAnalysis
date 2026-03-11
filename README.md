@@ -1,252 +1,112 @@
-# 🤖 AI Azure DevOps Copilot
+# AI Azure DevOps Copilot
 
-An intelligent Azure DevOps assistant that combines natural language processing, AI-powered intent detection, and advanced work item analysis capabilities. Built with modern AI architecture for enterprise-scale Azure DevOps integration.
+This repository contains a Streamlit-based Azure DevOps assistant plus a lightweight MCP-style stdin server. It turns natural-language requests into WIQL, fetches work items from Azure DevOps, caches the latest result set, and can run follow-up AI analysis against that cached data.
 
-## ✨ Features
+## What is in the repo
 
-### 🧠 AI-Powered Intent Detection
-- **Smart Query Understanding**: AI automatically detects whether you want new data or analysis of cached results
-- **Context-Aware Processing**: Understands data availability, cache freshness, and user intent
-- **Natural Language Interface**: No need to learn query syntax - just ask in plain English
+- `app_chat_smart.py`: main Streamlit chat UI.
+- `run_mcp_server.py`: stdin/stdout entry point for the MCP server.
+- `mcp/ado_client.py`: Azure DevOps REST client with batched retrieval and conditional comment loading.
+- `mcp/ai_parser.py`: AI-assisted WIQL generation.
+- `mcp/intelligent_summarizer.py`: freeform analysis over normalized work items.
+- `mcp/tools.py`: shared tool layer, cache handling, and orchestration.
+- `AzureAPI.py`: Azure CLI token acquisition and Azure DevOps field lookup helpers.
+- `query_my_tickets.py`: simple CLI example that queries the current user's recent tickets.
+- `gpt5.py` and `gpt5_comparison.py`: standalone Azure OpenAI test scripts.
 
-### 🔍 Advanced Azure DevOps Integration  
-- **Intelligent WIQL Generation**: AI converts natural language to optimized WIQL queries
-- **Microsoft Documentation Compliant**: Follows official Azure DevOps REST API best practices
-- **Enterprise Scale Ready**: Tested with 58M+ work items in Microsoft/OS project
-- **Smart Caching**: Configurable cache with unlimited duration support
+## Runtime requirements
 
-### 📊 Flexible Analysis Workflows
+- Python 3.13 is what the checked-in `.venv` currently uses.
+- Azure CLI installed and authenticated with `az login`.
+- Access to the target Azure DevOps organization and project.
+- Azure OpenAI deployment configured through environment variables.
 
-#### 🚀 New Query Mode
-- **Fast Data Retrieval**: Optimized for quick work item listing with conditional comment loading
-- **Real-time Results**: Direct Azure DevOps API integration with parallel processing
-- **Smart Defaults**: Automatically includes comments and uses AI parsing
+## Setup
 
-#### 🧠 Cached Analysis Mode  
-- **AI-Powered Insights**: Generate newsletters, summaries, and reports from cached data
-- **Format-Aware**: Recognizes specific output formats (newsletter, executive summary, etc.)
-- **Freeform Analysis**: Natural language analysis requests with context-aware AI
+1. Create or refresh the virtual environment:
 
-#### ⚡ Combined Mode
-- **One-Step Workflow**: "List tickets and summarize them" 
-- **Intelligent Sequencing**: Fetches data then applies AI analysis automatically
-
-## 🚀 Quick Start
-
-### Prerequisites
-- Python 3.8+
-- Azure CLI (`az login` required)
-- Access to Azure DevOps organization
-- Azure OpenAI endpoint (for AI features)
-
-### Installation
-
-1. **Clone and Setup Environment**
 ```powershell
-git clone https://github.com/rogerlai168/AdoAIassistant.git
-cd AdoAIassistant\AdoCopy
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 ```
 
-2. **Configure Environment Variables**
-
-Create a `.env` file in the project root with the following configuration:
+2. Create `.env` from `.env.example` and set at least:
 
 ```env
-# Azure DevOps Configuration
-AZDO_ORG=yourorganization
-AZDO_PROJECT=yourproject
+AZDO_ORG=your-organization-name
+AZDO_PROJECT=your-project-name
 AZDO_API_VERSION=7.1
 AZDO_RESOURCE_ID=499b84ac-1321-427f-aa17-267ca6975798
 
-# Azure OpenAI Configuration
-AZURE_OPENAI_ENDPOINT=https://your-openai-resource.openai.azure.com/
-AZURE_OPENAI_MODEL=gpt-4o
-AZURE_OPENAI_DEPLOYMENT=gpt-4o
-AZURE_OPENAI_API_VERSION=2024-08-01-preview
+AZURE_OPENAI_ENDPOINT=https://your-endpoint.cognitiveservices.azure.com/
+AZURE_OPENAI_API_VERSION=2024-12-01-preview
+AZURE_OPENAI_MODEL=gpt-5.4
+AZURE_OPENAI_DEPLOYMENT=gpt-5.4
 
-# AI Token Configuration (Optional - uses smart defaults)
-AZURE_OPENAI_MAX_TOKENS_DEFAULT=8000
-AZURE_OPENAI_MAX_RETRY_TOKENS=16000
-AZURE_OPENAI_MIN_TOKENS_GPT5=1000
-AZURE_OPENAI_INTENT_TOKENS=1000          # Intent detection token limit
-AZURE_OPENAI_PARSER_TOKENS=2000          # WIQL parsing token limit
-AZURE_OPENAI_RETRY_MULTIPLIER=1.5
-AZURE_OPENAI_TEST_TOKENS=600
+AZURE_OPENAI_MAX_TOKENS_DEFAULT=16384
+AZURE_OPENAI_MAX_RETRY_TOKENS=32768
+AZURE_OPENAI_MIN_TOKENS_GPT5=2000
+AZURE_OPENAI_INTENT_TOKENS=1500
+AZURE_OPENAI_PARSER_TOKENS=4000
+AZURE_OPENAI_TEST_TOKENS=2000
 
-# Cache Configuration
-CACHE_TTL_SECONDS=0                      # 0 = unlimited (cache until next query)
+CACHE_TTL_SECONDS=0
 ```
 
-3. **Authenticate and Run**
+3. Authenticate Azure CLI:
+
 ```powershell
 az login
+```
+
+## Run
+
+Start the Streamlit UI:
+
+```powershell
 streamlit run app_chat_smart.py
 ```
 
-## 💡 Usage Examples
+Start the MCP server:
 
-### 🔍 Data Queries
-```
-"List tickets with tag he_swe_wat for the last 14 days"
-"Show me high priority bugs assigned to me"
-"Find active tasks in the authentication component"
+```powershell
+python run_mcp_server.py
 ```
 
-### 🧠 AI Analysis  
-```
-"Summarize cache data for WAT newsletter"
-"Analyze those tickets for development trends"
-"Create executive summary from the results"
-"Generate newsletter with format: Executive Summary, What's New, What's Next"
+Run the sample ticket query script:
+
+```powershell
+python query_my_tickets.py
 ```
 
-### ⚡ Combined Workflows
-```
-"List my bugs from last week and create a status report"
-"Show sprint tasks and analyze timeline patterns"
-"Find priority issues and summarize for stakeholders"
-```
+## Example prompts
 
-## 🏗️ Architecture
-
-### Core Components
-
-- **[`app_chat_smart.py`](app_chat_smart.py)**: Modern Streamlit UI with AI-powered intent detection
-- **[`ai_api.py`](ai_api.py)**: Azure OpenAI client with environment-based configuration and auto-retry
-- **[`AzureAPI.py`](AzureAPI.py)**: Azure DevOps authentication and API utilities
-- **[`mcp/ai_parser.py`](mcp/ai_parser.py)**: Intelligent natural language to WIQL conversion with configurable tokens
-- **[`mcp/intelligent_summarizer.py`](mcp/intelligent_summarizer.py)**: Advanced AI analysis with freeform natural language processing
-- **[`mcp/tools.py`](mcp/tools.py)**: MCP tool integration layer with cache management
-- **[`mcp/ado_client.py`](mcp/ado_client.py)**: Azure DevOps REST API client with parallel processing and conditional loading
-- **[`mcp/wiql_builder.py`](mcp/wiql_builder.py)**: Microsoft-compliant WIQL query generation
-- **[`mcp/config.py`](mcp/config.py)**: Centralized configuration with environment variable support
-- **[`wiql_fields.py`](wiql_fields.py)**: Comprehensive Azure DevOps field mappings
-- **[`mcp/normalize.py`](mcp/normalize.py)**: Work item data normalization and partner detection
-
-### Configuration Management
-
-All configuration is managed through environment variables in the `.env` file:
-
-#### Azure DevOps Settings
-- `AZDO_ORG`: Organization name (e.g., "Microsoft")
-- `AZDO_PROJECT`: Project name (e.g., "OS")
-- `AZDO_API_VERSION`: REST API version (default: "7.1")
-- `AZDO_RESOURCE_ID`: Azure AD resource ID (Microsoft constant: `499b84ac-1321-427f-aa17-267ca6975798`)
-
-#### Azure OpenAI Settings
-- `AZURE_OPENAI_ENDPOINT`: Your Azure OpenAI endpoint URL
-- `AZURE_OPENAI_MODEL`: Model name (e.g., "gpt-4o", "gpt-5-mini")
-- `AZURE_OPENAI_DEPLOYMENT`: Deployment name
-- `AZURE_OPENAI_API_VERSION`: OpenAI API version (e.g., "2024-08-01-preview")
-
-#### Token Configuration (Optional - All Have Smart Defaults)
-- `AZURE_OPENAI_MAX_TOKENS_DEFAULT`: Default max tokens for general AI requests (default: 2000)
-- `AZURE_OPENAI_MAX_RETRY_TOKENS`: Max tokens for retries after truncation (default: 8000)
-- `AZURE_OPENAI_MIN_TOKENS_GPT5`: Minimum tokens for GPT-5 models (default: 500)
-- `AZURE_OPENAI_INTENT_TOKENS`: Tokens for intent detection analysis (default: 1000)
-- `AZURE_OPENAI_PARSER_TOKENS`: Tokens for WIQL parsing (default: 2000)
-- `AZURE_OPENAI_RETRY_MULTIPLIER`: Token increase multiplier for retries (default: 1.5)
-- `AZURE_OPENAI_TEST_TOKENS`: Tokens for test operations (default: 500)
-
-**Note**: All token limits are now configurable via environment variables - no hardcoded values remain in the codebase!
-
-### Cache Configuration
-
-Control how long query results are cached for follow-up AI analysis:
-
-```bash
-# Unlimited cache (default) - cached until next query
-CACHE_TTL_SECONDS=0
-
-# 10 minutes cache
-CACHE_TTL_SECONDS=600
-
-# 30 minutes cache
-CACHE_TTL_SECONDS=1800
-
-# 1 hour cache
-CACHE_TTL_SECONDS=3600
+```text
+list tickets with tag he_swe_wat for the last 14 days
+show me high priority bugs assigned to me
+list my bugs from last week and create a status report
+summarize cache data for WAT newsletter
+analyze those tickets for development trends
 ```
 
-**Behavior:**
-- `0` or negative value = **Unlimited cache** (cache persists until you run a new query)
-- Positive value = Cache expires after specified seconds
-- Invalid/missing value = Falls back to unlimited cache with warning
+## Configuration notes
 
-**Cache Features:**
-- Transparent cache status in UI sidebar
-- Cache age tracking with freshness display
-- Automatic cache invalidation on new queries
-- AI-aware intent detection for cache reuse
+- `CACHE_TTL_SECONDS=0` keeps the last query cached until the next query replaces it.
+- `AZURE_OPENAI_INTENT_TOKENS`, `AZURE_OPENAI_PARSER_TOKENS`, and related token settings are optional overrides.
+- The VS Code interpreter setting already points to `.venv` by workspace-relative path, so moving the repo does not require a settings change.
 
-### AI Pipeline
+## Current dependency set
 
-1. **Intent Detection**: AI analyzes user request to determine action type (NEW_QUERY, CACHED_ANALYSIS, COMBINED)
-2. **Query Generation**: Natural language converted to optimized WIQL with configurable token limits
-3. **Data Retrieval**: Enterprise-scale Azure DevOps API integration with conditional parallel loading
-4. **Smart Caching**: Intelligent data reuse with configurable TTL and freshness tracking
-5. **Analysis Generation**: Context-aware AI summaries using freeform natural language processing
+The code in this repository currently imports only these external runtime packages:
 
-### Performance Optimizations
+- `streamlit`
+- `requests`
+- `azure-identity`
+- `openai`
+- `python-dotenv`
 
-- **Conditional Comment Loading**: Only loads comments when `System.CommentCount > 0` (reduces 5-minute queries to 30 seconds)
-- **Parallel Processing**: Concurrent comment and update loading with configurable worker pools
-- **Query Limiting**: Result pagination with configurable max items (default: 150)
-- **Smart Token Management**: Auto-retry with progressive token increases on truncation
-- **Cache Reuse**: Unlimited cache duration prevents redundant API calls
-
-### Enterprise Features
-
-- **Microsoft Compliance**: Follows Azure DevOps documentation standards
-- **Performance Optimized**: Sub-30-second queries for 32+ items with conditional loading
-- **Security Ready**: Azure AD authentication with proper scoping
-- **Environment-Based Configuration**: Zero hardcoded values, all settings in `.env`
-- **Unicode Support**: International team and content compatibility
-- **Auto-Retry Logic**: Intelligent failure recovery with exponential backoff
-
-## 🎯 Advanced Features
-
-### AI Intent Detection System
-```python
-# Automatically detects user intent with high confidence
-{
-    "intent_type": "CACHED_ANALYSIS|NEW_QUERY|COMBINED",
-    "confidence": 0.95,
-    "analysis_request": {
-        "analysis_type": "newsletter",
-        "format_requirements": "Executive Summary, What's New, What's Next"
-    },
-    "reasoning": "User requested analysis of cached data with specific format"
-}
-```
-
-### Intelligent Caching
-- **Configurable TTL** with unlimited duration support (default: unlimited)
-- **Context-aware reuse** - AI knows when cached data is relevant
-- **Transparent cache status** in UI sidebar with age display
-- **Automatic invalidation** on new data queries
-
-### Format-Aware Analysis
-- **Newsletter Generation**: Professional team newsletter format with sections
-- **Executive Summaries**: High-level stakeholder reports  
-- **Technical Deep-Dives**: Detailed analysis for development teams
-- **Timeline Analysis**: Development velocity and pattern insights
-- **Custom Formats**: Natural language format specifications
-
-## 🔧 Configuration
-
-### Centralized Settings ([`mcp/config.py`](mcp/config.py))
-```python
-MAX_ITEMS_DEFAULT = 250                           # Maximum items to retrieve
-MAX_ITEMS_UI_DEFAULT = 150                        # UI default for user queries
-MAX_TOKENS_ANALYSIS = 10000                       # AI analysis token limit (env: AZURE_OPENAI_MAX_TOKENS_ANALYSIS)
-MAX_TOKENS_WIQL = 2000                           # WIQL parsing token limit (env: AZURE_OPENAI_MAX_TOKENS_WIQL)
-WIQL_DEFAULT_TOP = 150                           # WIQL query result limit
-MAX_ITEMS_COMMENTS = 50                          # Max comments per work item
-```
+Packages such as `pandas`, `fastapi`, `uvicorn`, `azure-core`, and `typing-extensions` were removed from `requirements.txt` because they are not imported by the checked-in source.
 
 ### Environment Variable Priority
 1. **`.env` file values** (highest priority)

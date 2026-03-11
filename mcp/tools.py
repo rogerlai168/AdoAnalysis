@@ -1,8 +1,10 @@
 import traceback
 import os
+import re
 import sys
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, List
+from collections import Counter
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -128,6 +130,20 @@ def tool_query_work_items(p: Dict[str, Any], cached_items: Optional[list] = None
         u = updates_by_id.get(r["id"], [])
         items.append(normalize(r, c, u))
     
+    tag_literals = _extract_tag_literals(wiql_query)
+    normalized_keywords = _normalize_title_keyword_list(
+        spec.get("title_keywords_all"),
+        spec.get("title_primary_keyword"),
+        tag_literals,
+    )
+    if normalized_keywords:
+        before = len(items)
+        items = _filter_items_by_title_keywords(items, normalized_keywords)
+        removed = before - len(items)
+        print(f"🪄 Title keyword filter ({', '.join(normalized_keywords)}) removed {removed} items; {len(items)} remain.")
+        if not items:
+            print("⚠️ All items were filtered out by the title keyword post-filter.")
+
     # Cache the results
     _last_query_cache["items"] = items
     _last_query_cache["query"] = q
@@ -137,6 +153,10 @@ def tool_query_work_items(p: Dict[str, Any], cached_items: Optional[list] = None
     freeform_prompt = spec.get("freeform_prompt")
     summary = ""
     if freeform_prompt and items:
+        # Compute accurate stats and inject as hard facts
+        stats = _compute_item_stats(items)
+        enforced_fact = _format_stats_preamble(stats)
+        freeform_prompt = enforced_fact + freeform_prompt
         try:
             summary = freeform_analyze(ctx.llm, freeform_prompt, items)
         except Exception as e:
@@ -197,6 +217,7 @@ def tool_summarize_cached_items(p):
     """Freeform AI analysis over provided items list (cache-aware upstream)."""
     user_prompt = p.get("query") or p.get("prompt") or "Provide a professional overview."
     items = p.get("items") or []
+    conversation_history = p.get("conversation_history") or []
     
     # DEBUG: Add logging to see what we're actually getting
     print(f"🔍 DEBUG tool_summarize_cached_items:")
@@ -209,7 +230,12 @@ def tool_summarize_cached_items(p):
         print(f"   💬 Sample item comments: {len(sample_comments)}")
     
     try:
-        ai_response = freeform_analyze(ctx.llm, user_prompt, items)
+        ai_response = freeform_analyze(
+            ctx.llm,
+            user_prompt,
+            items,
+            conversation_history=conversation_history,
+        )
         
         # DEBUG: Log the actual AI response
         print(f"🤖 DEBUG AI Response:")
@@ -234,6 +260,126 @@ def tool_explain_field(p):
         "System.IterationPath": "Sprint/backlog path."
     }
     return {"field": field, "explanation": explanations.get(field, "Unknown field.")}
+
+TAG_CLAUSE_PATTERN = re.compile(r"\[System\.Tags\]\s+CONTAINS(?:\s+WORDS)?\s+'([^']+)'", re.IGNORECASE)
+
+def _normalize_title_keyword_list(
+    raw_keywords: Optional[List[str]],
+    primary_keyword: Optional[str] = None,
+    tags_to_skip: Optional[List[str]] = None,
+) -> List[str]:
+    tokens: List[str] = []
+    for raw in raw_keywords or []:
+        if isinstance(raw, str):
+            tokens.extend(part.lower() for part in raw.strip().split() if part.strip())
+    primary = primary_keyword.strip().lower() if isinstance(primary_keyword, str) else ""
+    skip_tokens = set()
+    for tag in tags_to_skip or []:
+        if isinstance(tag, str):
+            parts = [part.strip().lower() for part in tag.strip().split() if part.strip()]
+            skip_tokens.update(parts)
+    if primary:
+        skip_tokens.discard(primary)
+    seen: List[str] = []
+    for token in tokens:
+        if primary and token == primary:
+            continue
+        if token in skip_tokens:
+            continue
+        if token not in seen:
+            seen.append(token)
+    return seen
+
+def _filter_items_by_title_keywords(items: List[Dict[str, Any]], keywords: List[str]) -> List[Dict[str, Any]]:
+    if not keywords:
+        return items
+    filtered = []
+    for item in items:
+        title = (item.get("title") or "").lower()
+        if all(keyword in title for keyword in keywords):
+            filtered.append(item)
+    return filtered
+
+def _extract_tag_literals(wiql_query: Optional[str]) -> List[str]:
+    if not isinstance(wiql_query, str):
+        return []
+    return [
+        match.group(1).strip()
+        for match in TAG_CLAUSE_PATTERN.finditer(wiql_query)
+        if match.group(1).strip()
+    ]
+
+def _compute_item_stats(items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Compute accurate counts by work_item_type and state.
+    Returns a dict with total, type_counts, and state_counts.
+    """
+    total = len(items)
+    type_counts = Counter()
+    state_counts = Counter()
+    
+    # DEBUG: Print first item's structure to diagnose field names
+    if items:
+        print(f"📋 DEBUG _compute_item_stats - First item fields:")
+        first_item = items[0]
+        print(f"   Available keys: {list(first_item.keys())}")
+        print(f"   'work_item_type' value: {first_item.get('work_item_type')}")
+        print(f"   'type' value: {first_item.get('type')}")
+        print(f"   'workItemType' value: {first_item.get('workItemType')}")
+        print(f"   'state' value: {first_item.get('state')}")
+        print(f"   'State' value: {first_item.get('State')}")
+    
+    for item in items:
+        # Try multiple possible field names for work item type
+        wtype = (
+            item.get("work_item_type") or 
+            item.get("type") or 
+            item.get("workItemType") or 
+            item.get("System.WorkItemType") or
+            "Unknown"
+        )
+        # Try multiple possible field names for state
+        state = (
+            item.get("state") or 
+            item.get("State") or 
+            item.get("System.State") or
+            "Unknown"
+        )
+        type_counts[wtype] += 1
+        state_counts[state] += 1
+    
+    print(f"📊 DEBUG _compute_item_stats - Computed counts:")
+    print(f"   Type counts: {dict(type_counts)}")
+    print(f"   State counts: {dict(state_counts)}")
+    
+    return {
+        "total": total,
+        "type_counts": dict(type_counts),
+        "state_counts": dict(state_counts),
+    }
+
+def _format_stats_preamble(stats: Dict[str, Any]) -> str:
+    """
+    Format precomputed stats as a clear instruction block for the LLM.
+    """
+    total = stats["total"]
+    types = stats["type_counts"]
+    states = stats["state_counts"]
+    
+    type_lines = "\n".join(f"  - {k}: {v}" for k, v in sorted(types.items()))
+    state_lines = "\n".join(f"  - {k}: {v}" for k, v in sorted(states.items()))
+    
+    return f"""DATASET STATISTICS (do NOT recalculate—use these exact numbers in your summary):
+
+Total Work Items: {total}
+
+By Type:
+{type_lines}
+
+By State:
+{state_lines}
+
+"""
 
 TOOLS = {
     "query_work_items": tool_query_work_items,

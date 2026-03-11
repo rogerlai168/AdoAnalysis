@@ -213,21 +213,26 @@ Analyze the user's intent and determine the appropriate action. Return JSON only
 }}
 
 INTENT TYPES:
-- NEW_QUERY: User wants fresh data from Azure DevOps ("show me bugs", "list tickets") 
-- CACHED_ANALYSIS: User wants to analyze existing cached data ("summarize that", "create newsletter from cache", "analyze those tickets")
-- COMBINED: User wants both fresh data AND analysis ("list tickets and summarize them")
+- NEW_QUERY: User wants fresh data from Azure DevOps ("show me bugs", "list tickets", "find items with X and then summarize") 
+- CACHED_ANALYSIS: User wants ONLY to analyze existing cached data WITHOUT querying ("summarize that", "create newsletter from cache", "analyze those tickets")
+- COMBINED: User explicitly wants both fresh data AND analysis as separate steps
+
+CRITICAL RULE: If the query contains explicit data retrieval instructions ("list", "show", "find", "get"), treat it as NEW_QUERY even if it mentions "cached data" or "summarize". The phrase "then summarize cached data" means "cache the results of my query and summarize them", NOT "use old cache".
 
 KEY INDICATORS:
 - References to cached data: "cache", "that data", "those tickets", "above results", "previous query"
 - Analysis requests: "summarize", "analyze", "newsletter", "insights", "report", "tell me about"
 - Format specifications: "newsletter format", "executive summary", "bullet points"
 - Time references: "from today", "last week" (usually NEW_QUERY unless referring to cached data)
+- **PRIORITY RULE**: Query verbs ("list", "show", "find", "get") ALWAYS trigger NEW_QUERY, even if followed by analysis requests
 
 EXAMPLES:
 "show me bugs from today" → NEW_QUERY
 "summarize cache data for WAT newsletter" → CACHED_ANALYSIS  
 "analyze those tickets for trends" → CACHED_ANALYSIS
-"list tasks and create summary" → COMBINED"""
+"list tasks and create summary" → COMBINED
+"list tickets with N1x and he_usb and then summarize the cached data for executive VP review" → NEW_QUERY (query comes first, "cached data" means the new results)
+"""
 
     try:
         messages = [
@@ -300,10 +305,13 @@ def handle_cached_analysis(query, cached_data, intent_result):
     
     st.info(f"🧠 AI-powered {analysis_type} analysis of cached results")
 
+    conversation_history = get_recent_conversation_context()
+
     start = time.time()
     result = tool_summarize_cached_items({
         "query": enhanced_prompt,
-        "items": cached_data["items"]
+        "items": cached_data["items"],
+        "conversation_history": conversation_history,
     })
     elapsed = time.time() - start
 
@@ -334,6 +342,32 @@ def get_cache_ttl():
     except ValueError:
         print(f"⚠️ Invalid CACHE_TTL_SECONDS value: {ttl_str}, using unlimited cache")
         return None
+
+def get_recent_conversation_context(max_messages: int = 4, max_chars: int = 1200):
+    """Return recent user/assistant turns for multi-turn cached analysis."""
+    conversation = []
+    for message in reversed(st.session_state.history):
+        role = message.get("role")
+        if role not in {"user", "assistant"}:
+            continue
+        content = (message.get("content") or "").strip()
+        if not content:
+            continue
+        conversation.append({
+            "role": role,
+            "content": content[:max_chars],
+        })
+        if len(conversation) >= max_messages:
+            break
+    conversation.reverse()
+    return conversation
+
+def reset_history_for_new_dataset(current_prompt: str):
+    """Start a fresh conversation thread when a new dataset replaces the cached one."""
+    if st.session_state.last_query_data is None:
+        return
+    st.session_state.history.clear()
+    st.session_state.history.append({"role": "user", "content": current_prompt})
 
 # Display chat history
 for message in st.session_state.history:
@@ -424,6 +458,8 @@ if prompt:
         
         else:
             # Handle new query (NEW_QUERY or COMBINED or low confidence CACHED_ANALYSIS)
+            reset_history_for_new_dataset(prompt)
+
             with st.spinner(f"🔍 Querying Azure DevOps: {prompt}"):
                 start = time.time()
                 

@@ -27,7 +27,9 @@ def parse_with_ai(client: AzureAIClient, user_query: str):
   "max_items": """ + str(MAX_ITEMS_UI_DEFAULT) + """,
   "direct_wiql": true,
   "has_analysis_request": false,
-  "analysis_prompt": null
+  "analysis_prompt": null,
+  "title_primary_keyword": null,
+  "title_keywords_all": []
 }
 
 If user requests BOTH listing AND analysis (like "list tickets... and summarize"), set:
@@ -39,6 +41,12 @@ If user requests BOTH listing AND analysis (like "list tickets... and summarize"
 - Extract the analysis part as analysis_prompt
 - Combined requests: "list X and then summarize Y" → both WIQL + analysis
 
++- 🧠 **TITLE KEYWORDS**:
++  - `title_primary_keyword` = the single keyword you placed in `[System.Title] CONTAINS '...'`.
++  - `title_keywords_all` = every keyword the user gave you **for the title** (primary first). Never add tag names, state names, or other filters here.
++  - Example: WIQL uses `[System.Title] CONTAINS 'N1x'`, so `title_keywords_all` = ["N1x","he_usb"].
++  - Example: “tag he_swe_ai with title contains boot failure” → `title_keywords_all` = ["boot","failure"] (tag text stays in the tag clause only).
++
 ⚡ **EXAMPLES**:
 
 Input: "list tickets with tag he_swe_wat for past 14 days"  
@@ -69,7 +77,15 @@ Output: {
         
         # Parse the JSON response
         result = json.loads(raw.strip())
-        
+        result["title_keywords_all"] = _ensure_keyword_list(result.get("title_keywords_all"))
+        primary_keyword = _select_primary_keyword(result.get("title_primary_keyword"), result["title_keywords_all"])
+        if primary_keyword:
+            result["title_primary_keyword"] = primary_keyword
+            if primary_keyword not in result["title_keywords_all"]:
+                result["title_keywords_all"].insert(0, primary_keyword)
+        else:
+            result["title_primary_keyword"] = None
+
         # If has analysis request, set freeform_prompt for tool_query_work_items
         if result.get("has_analysis_request") and result.get("analysis_prompt"):
             result["freeform_prompt"] = result["analysis_prompt"]
@@ -125,3 +141,18 @@ Output: {
             
         except Exception as e:
             raise ValueError(f"AI WIQL generation failed: {e}") from e
+
+def _ensure_keyword_list(raw_value):
+    if not raw_value:
+        return []
+    if isinstance(raw_value, str):
+        raw_value = [raw_value]
+    return [kw.strip() for kw in raw_value if isinstance(kw, str) and kw.strip()]
+
+def _select_primary_keyword(raw_primary, keyword_list):
+    if isinstance(raw_primary, str) and raw_primary.strip():
+        return raw_primary.strip()
+    for kw in keyword_list or []:
+        if isinstance(kw, str) and kw.strip():
+            return kw.strip()
+    return None

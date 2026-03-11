@@ -41,7 +41,9 @@ chat_prompt = [
 models = [
     {"name": "GPT-5-mini", "deployment": "gpt-5-mini"},
     {"name": "GPT-5", "deployment": "gpt-5"},
-    {"name": "GPT-5.1", "deployment": "gpt-5.1"}
+    {"name": "GPT-5.1", "deployment": "gpt-5.1"},
+    {"name": "GPT-5.2", "deployment": "gpt-5.2"},
+    {"name": "GPT-5.4", "deployment": "gpt-5.4"}
 ]
 
 results = []
@@ -75,8 +77,23 @@ for model_config in models:
         elapsed_time = end_time - start_time
         
         # Extract token details
-        reasoning_tokens = completion.usage.completion_tokens_details.reasoning_tokens
-        output_tokens = completion.usage.completion_tokens - reasoning_tokens
+        usage = completion.usage
+        details = getattr(usage, "completion_tokens_details", None)
+
+        details_dump = None
+        if details is not None and hasattr(details, "model_dump"):
+            details_dump = details.model_dump()
+        else:
+            details_dump = details  # could be None or some other shape
+
+        print("completion_tokens_details:", details_dump)
+
+        reasoning_tokens = 0
+        if details is not None:
+            reasoning_tokens = int(getattr(details, "reasoning_tokens", 0) or 0)
+
+        output_tokens = usage.completion_tokens - reasoning_tokens
+        
         total_tokens = completion.usage.total_tokens
         prompt_tokens = completion.usage.prompt_tokens
         

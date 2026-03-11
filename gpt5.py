@@ -4,7 +4,7 @@ from openai import AzureOpenAI
 from azure.identity import DefaultAzureCredential, get_bearer_token_provider
       
 endpoint = os.getenv("ENDPOINT_URL", "https://aieastus-2.cognitiveservices.azure.com/")
-deployment = os.getenv("DEPLOYMENT_NAME", "gpt-5.1")
+deployment = os.getenv("DEPLOYMENT_NAME", "gpt-5.4")
       
 # Initialize Azure OpenAI client with Entra ID authentication
 token_provider = get_bearer_token_provider(
@@ -48,7 +48,7 @@ messages = chat_prompt
 completion = client.chat.completions.create(
     model=deployment,
     messages=messages,  # type: ignore
-    max_completion_tokens=4000,  # FIX: Increased from 800 to 4000 (reasoning + output)
+    max_completion_tokens=16384,
     stop=None,
     stream=False
 )

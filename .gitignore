@@ -121,7 +121,10 @@ celerybeat.pid
 
 # Environments
 .env
+.env.*
+!.env.example
 .venv
+.venv/
 env/
 venv/
 ENV/
@@ -178,6 +181,7 @@ cython_debug/
 __blobstorage__/
 __queuestorage__/
 __tablestorage__/
+__azurite_db_*.json
 
 # Streamlit
 .streamlit/

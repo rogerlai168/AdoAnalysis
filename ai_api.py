@@ -122,9 +122,9 @@ class AzureAIClient:
             try:
                 client = self._get_client()
                 
-                # For GPT-5-mini, ensure minimum token limit to account for reasoning tokens
+                # GPT-5 family models can consume reasoning tokens quickly.
                 min_tokens = int(os.getenv("AZURE_OPENAI_MIN_TOKENS_GPT5", "500"))
-                if self.model_name == "gpt-5-mini" and attempt_max_tokens < min_tokens:
+                if self.model_name.startswith("gpt-5") and attempt_max_tokens < min_tokens:
                     attempt_max_tokens = min_tokens
                 
                 # Prepare request parameters - following Azure sample code pattern
@@ -235,9 +235,9 @@ class AzureAIClient:
         else:
             base_tokens = default_recommendations.get(analysis_type, default_recommendations["summary"]).get(data_size, 2000)
         
-        # Adjust for GPT-5-mini reasoning tokens
+        # Adjust for GPT-5 family reasoning tokens
         min_tokens = int(os.getenv("AZURE_OPENAI_MIN_TOKENS_GPT5", "500"))
-        if self.model_name == "gpt-5-mini":
+        if self.model_name.startswith("gpt-5"):
             base_tokens = max(base_tokens, min_tokens)
         
         # Cap at model limits

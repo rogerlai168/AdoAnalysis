@@ -6,8 +6,8 @@ All prior intent/mode detection removed for simplicity.
 
 import os
 import sys
-import json  # Added missing import
-from typing import List, Dict
+import json
+from typing import List, Dict, Optional
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -115,7 +115,23 @@ def _compact_items(items: List[Dict], max_items: int = MAX_ITEMS_DEFAULT):
             })
     return compact
 
-def freeform_analyze(client: AzureAIClient, user_prompt: str, items: List[Dict], max_items: int = MAX_ITEMS_DEFAULT) -> str:
+def _build_conversation_messages(conversation_history: Optional[List[Dict[str, str]]]) -> List[Dict[str, str]]:
+    messages: List[Dict[str, str]] = []
+    for entry in conversation_history or []:
+        role = entry.get("role")
+        content = (entry.get("content") or "").strip()
+        if role not in {"user", "assistant"} or not content:
+            continue
+        messages.append({"role": role, "content": content})
+    return messages
+
+def freeform_analyze(
+    client: AzureAIClient,
+    user_prompt: str,
+    items: List[Dict],
+    max_items: int = MAX_ITEMS_DEFAULT,
+    conversation_history: Optional[List[Dict[str, str]]] = None,
+) -> str:
     """
     Direct freeform analysis. No classification, no mode logic.
     """
@@ -147,10 +163,9 @@ Please analyze this data according to the user's request above.
 When showing comment content, clean up any HTML markup and present it in readable format.
 """
     
-    messages = [
-        {"role": "system", "content": system},
-        {"role": "user", "content": user_content}
-    ]
+    messages = [{"role": "system", "content": system}]
+    messages.extend(_build_conversation_messages(conversation_history))
+    messages.append({"role": "user", "content": user_content})
     
     print(f"🤖 Freeform AI Analysis starting (max_items: {max_items})")
     
